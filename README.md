@@ -60,3 +60,7 @@ Mod no oficial, sin relación con Rebellion. Necesitas tu propia copia de Sniper
 
 - Coop **online** (cada jugador en su PC), objetivo final del proyecto.
 - Movimiento analógico real para el jugador 1 con mando (estilo GInput).
+
+## Licencia
+
+MIT (ver [LICENSE](LICENSE)).
