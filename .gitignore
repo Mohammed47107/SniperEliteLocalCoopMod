@@ -1,0 +1,7 @@
+# Binarios compilados y archivos generados
+*.asi
+*.exe
+*.dll
+*.log
+*.dds
+CoopCache/

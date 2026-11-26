@@ -1,0 +1,47 @@
+# SniperEliteLocalCoopMod — Sniper Elite (2005, PC Steam): coop local y mando
+
+Mod personal que reactiva el **coop en pantalla dividida** de las versiones de consola en la versión de PC, y añade **soporte de mando XInput** con la distribución de PS2.
+
+No contiene ni distribuye archivos del juego: todo es código propio. Lo que hace falta de los datos del juego (las miras de pantalla dividida) se **genera en el PC del usuario** a partir de su propia copia.
+
+## Requisitos
+
+- Sniper Elite de Steam (`SniperElite.exe` original; los plugins comprueban los bytes antes de tocar nada).
+- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) como `dinput8.dll` en la carpeta del juego.
+
+## Plugins (carpeta `scripts\`)
+
+| Plugin | Qué hace | Configuración |
+|---|---|---|
+| `SniperElite.XInputPad.asi` | Mando XInput con distribución de PS2 (un jugador: simula teclado/ratón). En coop pasa a ser el jugador 2. | `SniperElite.XInputPad.ini` — ver [XInputPad/MAPEO.md](XInputPad/MAPEO.md) |
+| `SniperElite.Coop.asi` | Coop local en pantalla dividida: activa el modo coop, controles separados por jugador y miras de pantalla dividida. | `SniperElite.Coop.ini` (se crea al primer arranque) |
+
+## Cómo jugar en coop
+
+1. `Activado=1` en `SniperElite.Coop.ini` (o pulsa **F9** en el menú para alternar; suena un aviso).
+2. **Single Player Game** → empieza o carga cualquier misión.
+3. Jugador 1: teclado y ratón (sus controles normales). Jugador 2: mando.
+
+Reanimar, objetivos, guardar, cargar y reiniciar misión funcionan como en consola.
+
+## Cómo funciona (resumen técnico)
+
+- El modo de partida está en `0x7e33b0` (1 = un jugador, 2 = coop en pantalla dividida). Al cargar `environments\level*` el plugin lo pone en 2; al volver al menú lo restaura.
+- Cada jugador local pide sus controles a `0x628940(N)`, que en PC siempre devolvía el mismo bloque. El plugin devuelve para el jugador 2 un bloque propio que apunta al joystick nativo del motor (botones `0x1c1+n`, ejes 3/4 y 24/25), que XInputPad alimenta con el mando.
+- Las miras de pantalla dividida (`mausermp`, `naganmp`, `springmp`) no existen en PC: se generan desde `*pc.dds` (DXT5) con zoom vertical y compresión horizontal, en `scripts\CoopCache\`.
+
+## Compilar
+
+MinGW de 32 bits (`C:\MinGW`):
+
+```
+gcc -O2 -shared -s -o SniperElite.Coop.asi Coop\coop.c -static-libgcc
+gcc -O2 -shared -s -o SniperElite.XInputPad.asi XInputPad\xinputpad.c -static-libgcc
+```
+
+`CoopSpy/` es la herramienta de investigación usada para descubrir todo esto (no forma parte del mod).
+
+## Pendiente
+
+- Coop **online** (cada jugador en su PC), objetivo final del proyecto.
+- Movimiento analógico real para el jugador 1 con mando (estilo GInput).
