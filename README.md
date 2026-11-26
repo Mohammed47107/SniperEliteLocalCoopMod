@@ -41,6 +41,21 @@ gcc -O2 -shared -s -o SniperElite.XInputPad.asi XInputPad\xinputpad.c -static-li
 
 `CoopSpy/` es la herramienta de investigación usada para descubrir todo esto (no forma parte del mod).
 
+## Instalación rápida
+
+1. Instala Ultimate ASI Loader (`dinput8.dll`) en la carpeta del juego, si no lo tienes.
+2. Copia `SniperElite.Coop.asi` y `SniperElite.XInputPad.asi` a la carpeta `scripts\` del juego.
+3. Abre el juego una vez: se crearán `SniperElite.Coop.ini` y `SniperElite.XInputPad.ini` para configurarlos.
+
+## Aviso
+
+Mod no oficial, sin relación con Rebellion. Necesitas tu propia copia de Sniper Elite (Steam). Este repositorio no contiene ningún archivo del juego.
+
+## Créditos
+
+- **Mohammed47107**: idea del proyecto, pruebas, investigación del juego y dirección del mod.
+- **Claude (Anthropic)**: asistente de IA; código de los plugins e ingeniería inversa del ejecutable, hecho junto al autor.
+
 ## Pendiente
 
 - Coop **online** (cada jugador en su PC), objetivo final del proyecto.
