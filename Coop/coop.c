@@ -22,7 +22,7 @@
 #include <ctype.h>
 #include "scopegen.h"
 
-#define COOP_VERSION "1.0"
+#define COOP_VERSION "1.1.3"
 
 /* ---- Direcciones del exe de Steam ---- */
 #define ADDR_MODE_CURRENT   0x7e33b0   /* modo de partida actual (1 = un jugador, 2 = coop) */
@@ -35,6 +35,7 @@
 static char g_dir[MAX_PATH], g_ini[MAX_PATH];
 static int  g_enabled = 1, g_toggleKey = VK_F9, g_log = 0;
 static int  g_p2Pad = 1;
+static int  g_autoAim = 1;      /* 0 = PC, 1 = Lock Target fuerza fijado, 2 = siempre */
 static float g_scopeRatio = 0.51f, g_scopeZoom = 1.6f;
 static int  g_scopeAtlas = 128;
 static int  g_axis[4] = {25, 24, 4, 3};   /* camara Y, camara X, mover Y, mover X (indices del motor) */
@@ -112,8 +113,9 @@ static const P2Action g_p2Actions[] = {
     {"ArmaAnterior",    {12, -1, -1}, "Abajo",     "cruceta abajo: arma anterior"},
     {"ZoomMas",         {22, -1, -1}, "Arriba",    "cruceta arriba en la mira: zoom +"},
     {"ZoomMenos",       {23, -1, -1}, "Abajo",     "cruceta abajo en la mira: zoom -"},
-    {"ObjetoAnterior",  {40, -1, -1}, "Izquierda", "cruceta izquierda: objeto anterior"},
-    {"ObjetoSiguiente", {41, -1, -1}, "Derecha",   "cruceta derecha: objeto siguiente"},
+    {"Inventario",      { 9, -1, -1}, "Izquierda", "abre el inventario (lo usa la macro de cruceta izq/der de XInputPad)"},
+    {"MenuObjetoAnterior",  {40, -1, -1}, "Abajo",  "dentro del inventario: objeto anterior (macro)"},
+    {"MenuObjetoSiguiente", {41, -1, -1}, "Arriba", "dentro del inventario: objeto siguiente (macro)"},
     {NULL, {0}, NULL, NULL}
 };
 static DWORD g_p2Buttons[32];
@@ -140,6 +142,8 @@ static void write_default_ini(void)
                 (int)(14 - strlen(g_p2Actions[i].key) - strlen(g_p2Actions[i].def)) > 0 ?
                 (int)(14 - strlen(g_p2Actions[i].key) - strlen(g_p2Actions[i].def)) : 1, "", g_p2Actions[i].desc);
     fprintf(f,
+        "\n[Autoapuntado]\n"
+        "Modo=1              ; 0 = como en PC (sin fijar), 1 = Lock Target (Q / L1) fija el objetivo, 2 = autoapuntado siempre activo\n"
         "\n[Miras]\n"
         "; Miras de pantalla dividida, generadas desde tus archivos en scripts\\CoopCache\n"
         "Zoom=1.6            ; tamano del visor (mas alto = mas grande, como en PS2)\n"
@@ -170,6 +174,7 @@ static void load_config(void)
     ini_str("Coop", "TeclaAlternar", "F9", v, sizeof v);
     g_toggleKey = parse_vk(v);
     g_p2Pad   = GetPrivateProfileIntA("Jugador2", "ControlesMando", 1, g_ini);
+    g_autoAim = GetPrivateProfileIntA("Autoapuntado", "Modo", 1, g_ini);
     for (i = 0; g_p2Actions[i].key; i++) {
         ini_str("Jugador2", g_p2Actions[i].key, g_p2Actions[i].def, v, sizeof v);
         g_p2Buttons[i] = parse_button(v);
@@ -295,6 +300,70 @@ static DWORD *__cdecl hkGetCtrl(int idx)
     return g_p2Block;
 }
 
+/* ---- Autoapuntado de consola ----
+ * 0x570aa0 (thiscall, arg = orden del jugador): aplica la orden de cada frame.
+ * Bits de cmd+0x0c: 0x08 = fijar objetivo (mantener), 0x20 = cambiar objetivo,
+ * 0x4000 = modo autoapuntado (pone el sistema en modo 1, el unico en que "fijar" funciona).
+ * En PC nunca se envia 0x4000, asi que "Lock Target" (Q / L1) no hacia nada. */
+/* Que jugador local (0/1) controla esta entidad: se busca un puntero a ella dentro de los
+ * objetos de jugador local (array en 0x7adb10, n en 0x7adb14, 0x2a4 bytes cada uno). -1 = desconocido */
+static int player_of_entity(void *ent)
+{
+    static void *cacheEnt[4]; static int cacheIdx[4]; static int n;
+    DWORD **arr = *(DWORD ***)0x7adb10;
+    int cnt = *(int *)0x7adb14, i, j;
+    for (i = 0; i < n; i++) if (cacheEnt[i] == ent) return cacheIdx[i];
+    if (!arr || cnt <= 0 || cnt > 4 || IsBadReadPtr(arr, cnt * 4)) return -1;
+    if (g_log && n < 4 && !IsBadReadPtr(ent, 0x300)) {   /* diagnostico: valores compartidos */
+        static void *logged[8]; static int nl; int q, seen = 0;
+        for (q = 0; q < nl; q++) if (logged[q] == ent) seen = 1;
+        if (!seen && nl < 8) {
+            logged[nl++] = ent;
+            for (i = 0; i < cnt; i++) {
+                DWORD *obj = arr[i]; int e;
+                if (!obj || IsBadReadPtr(obj, 0x2a4)) continue;
+                for (j = 0; j < 0x2a4 / 4; j++) {
+                    DWORD v = obj[j];
+                    if (v < 0x100 || v == 0xffffffff) continue;
+                    for (e = 0; e < 0x300 / 4; e++)
+                        if (((DWORD *)ent)[e] == v)
+                            logf_("  enlace? entidad %p +0x%x == local%d +0x%x = %08lx", ent, e * 4, i, j * 4, v);
+                }
+            }
+        }
+    }
+    for (i = 0; i < cnt; i++) {
+        DWORD *obj = arr[i];
+        if (!obj || IsBadReadPtr(obj, 0x2a4)) continue;
+        for (j = 0; j < 0x2a4 / 4; j++) if (obj[j] == (DWORD)ent) {
+            logf_("entidad %p = jugador local %d (offset 0x%x)", ent, i, j * 4);
+            if (n < 4) { cacheEnt[n] = ent; cacheIdx[n] = i; n++; }
+            return i;
+        }
+    }
+    return -1;
+}
+
+typedef void (__fastcall *PFN_APPLYCMD)(void *self, void *unused, BYTE *cmd);
+static PFN_APPLYCMD oApplyCmd;
+
+static void __fastcall hkApplyCmd(void *self, void *unused, BYTE *cmd)
+{
+    if (cmd && !IsBadWritePtr(cmd + 0x0c, 4)) {
+        DWORD *flags = (DWORD *)(cmd + 0x0c);
+        int k = player_of_entity(self);
+        static DWORD lastFlags[3];
+        if (g_log && *flags != lastFlags[k + 1]) {
+            logf_("orden J%d (%p): flags %08lx  cmd: %08lx %08lx %08lx %08lx %08lx", k + 1, self, *flags,
+                  ((DWORD *)cmd)[0], ((DWORD *)cmd)[1], ((DWORD *)cmd)[2], ((DWORD *)cmd)[4], ((DWORD *)cmd)[5]);
+            lastFlags[k + 1] = *flags;
+        }
+        if (g_autoAim == 1 && (*flags & 0x08)) *flags |= 0x4000;   /* L1/Q: forzar fijado */
+        else if (g_autoAim == 2) *flags |= 0x4000;                 /* siempre en modo autoapuntado */
+    }
+    oApplyCmd(self, unused, cmd);
+}
+
 /* ---- CreateFileA del exe: algunas texturas se abren directamente ---- */
 typedef HANDLE (WINAPI *PFN_CF)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 static PFN_CF oCreateFileA;
@@ -371,6 +440,10 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         oLoad = (PFN_LOAD)detour(ADDR_FILE_LOADER, hkLoad, 6, eLoad);
         if (!oLoad) return TRUE;   /* exe no reconocido: no hacer nada mas */
         oGetCtrl = (PFN_GETCTRL)detour(ADDR_GET_CONTROLS, hkGetCtrl, 6, eCtrl);
+        if (g_autoAim) {
+            static const BYTE eCmd[] = {0x83, 0xec, 0x5c, 0x55, 0x8b, 0x6c, 0x24, 0x64};
+            oApplyCmd = (PFN_APPLYCMD)detour(0x570aa0, (void *)hkApplyCmd, 8, eCmd);
+        }
         build_scopes();
         hook_iat_createfile();
         CreateThread(NULL, 0, key_thread, NULL, 0, NULL);

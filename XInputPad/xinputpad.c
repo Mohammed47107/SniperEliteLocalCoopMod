@@ -747,8 +747,27 @@ static void fill_joystate(BYTE *data, DWORD cb)
     if (p->bRightTrigger > g_trigThresh * 255) btn[11] = 0x80;
     if (b & XB_DPAD_UP)    btn[12] = 0x80;
     if (b & XB_DPAD_DOWN)  btn[13] = 0x80;
-    if (b & XB_DPAD_LEFT)  btn[14] = 0x80;
-    if (b & XB_DPAD_RIGHT) btn[15] = 0x80;
+    /* Cruceta izq/der: inventario estilo PS2 para el jugador 2 (coop).
+     * El juego necesita "abrir inventario" (boton 14, ligado a Inventory) y luego
+     * objeto anterior/siguiente (botones 12/13, los mismos de cambiar arma).
+     * Se generan pulsaciones cortas; el inventario se cierra solo tras InventoryHoldMs. */
+    {
+        static DWORD invUntil, tapAt, toggleAt; static int tapBtn = -1, open, prevL, prevR;
+        DWORD now = now_ms();
+        int l = (b & XB_DPAD_LEFT) != 0, r = (b & XB_DPAD_RIGHT) != 0;
+        if ((l && !prevL) || (r && !prevR)) {
+            if (!open) { open = 1; toggleAt = now; tapAt = now + g_invDelayMs; }
+            else tapAt = now;
+            tapBtn = l ? 12 : 13;
+            invUntil = tapAt + g_invHoldMs;
+        }
+        prevL = l; prevR = r;
+        if (open && tapBtn < 0 && now > invUntil) { open = 0; toggleAt = now; }
+        if (toggleAt && now - toggleAt < (DWORD)g_tapMs) btn[14] = 0x80; else toggleAt = 0;
+        if (tapBtn >= 0 && now >= tapAt) {
+            if (now < tapAt + (DWORD)g_tapMs) btn[tapBtn] = 0x80; else tapBtn = -1;
+        }
+    }
 }
 
 /* Joystick "en reposo": evita que el juego lea el mando dos veces
@@ -998,7 +1017,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         InitializeCriticalSection(&g_cs);
         QueryPerformanceFrequency(&g_qpf);
         load_config();
-        logf_("SniperElite.XInputPad v0.6 cargado");
+        logf_("SniperElite.XInputPad v0.7 cargado");
         logf_("Ajustes: LookSpeed=(%g,%g) curva=%g zonaMuertaDer=%g mover=%g caminar=%g gatillo=%g",
               g_lookSpeedX, g_lookSpeedY, g_lookCurve, g_deadzoneR, g_moveThresh, g_walkThresh, g_trigThresh);
         load_xinput();
