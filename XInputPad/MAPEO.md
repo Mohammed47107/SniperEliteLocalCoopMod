@@ -8,7 +8,7 @@
 | Círculo    | B         | Cambiar de postura                                       |
 | Cuadrado   | X         | Vaciar pulmón (aguantar respiración) / tomar-usar objetos|
 | Triángulo  | Y         | Acción / bajar arma                                      |
-| L1         | LB        | Fijar objetivo (autoapuntado de consola)                 |
+| L1         | LB        | Fijar objetivo (autoapuntado de consola, Coop v1.2.4+)   |
 | R1         | RB        | Disparar                                                 |
 | L2         | LT        | Prismáticos                                              |
 | R2         | RT        | Mira de francotirador                                    |

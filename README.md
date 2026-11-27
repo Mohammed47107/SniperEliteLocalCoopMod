@@ -22,12 +22,27 @@ No contiene ni distribuye archivos del juego: todo es código propio. Lo que hac
 2. **Single Player Game** → empieza o carga cualquier misión.
 3. Jugador 1: teclado y ratón (sus controles normales). Jugador 2: mando.
 
-Reanimar, objetivos, guardar, cargar y reiniciar misión funcionan como en consola.
+Reanimar, objetivos, guardar, cargar, reiniciar misión y pasar a la siguiente misión funcionan como en consola.
+
+Mando del jugador 2 (distribución de PS2): la cruceta ←/→ abre y recorre el inventario, ↑/↓ cambia de arma (en la mira: zoom). Cada botón se puede cambiar en `[Jugador2]` de `SniperElite.Coop.ini`.
+
+## Autoapuntado de consola
+
+La versión de PC trae el sistema de autoapuntado de consola, pero apagado. El plugin lo reactiva **para ambos jugadores**: el jugador 1 con teclado y ratón (tecla **Lock Target**, por defecto **Q**) y el jugador 2 con el mando (**LB / L1**). Se configura en `[Autoapuntado]`:
+
+| `Modo` | Comportamiento |
+|---|---|
+| `0` | Como en PC: sin autoapuntado. |
+| `1` | Solo al mantener Lock Target (Q / LB) se fija el objetivo. |
+| `2` (por defecto) | Como en PS2: autoapuntado "idle" siempre activo y Lock Target fija el objetivo. |
+
+Problema conocido: el indicador visual del seguimiento del objetivo puede verse mal, pero el fijado funciona correctamente en la práctica.
 
 ## Cómo funciona (resumen técnico)
 
 - El modo de partida está en `0x7e33b0` (1 = un jugador, 2 = coop en pantalla dividida). Al cargar `environments\level*` el plugin lo pone en 2; al volver al menú lo restaura.
 - Cada jugador local pide sus controles a `0x628940(N)`, que en PC siempre devolvía el mismo bloque. El plugin devuelve para el jugador 2 un bloque propio que apunta al joystick nativo del motor (botones `0x1c1+n`, ejes 3/4 y 24/25), que XInputPad alimenta con el mando.
+- Autoapuntado: `0x570aa0` aplica la orden de cada jugador (flags en orden+0x0c). El bit `0x4000` pone el autoapuntado en modo 1 y `0x08` fija el objetivo, pero en PC el bit `0x2000` (que lo vuelve a modo 0) llega siempre y Lock Target nunca genera `0x08`. El plugin identifica a qué jugador pertenece cada orden, añade `0x4000`/`0x08` y quita `0x2000`.
 - Las miras de pantalla dividida (`mausermp`, `naganmp`, `springmp`) no existen en PC: se generan desde `*pc.dds` (DXT5) con zoom vertical y compresión horizontal, en `scripts\CoopCache\`.
 
 ## Compilar

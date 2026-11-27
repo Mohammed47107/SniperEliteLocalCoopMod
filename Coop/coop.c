@@ -22,7 +22,7 @@
 #include <ctype.h>
 #include "scopegen.h"
 
-#define COOP_VERSION "1.1.3"
+#define COOP_VERSION "1.2.4"
 
 /* ---- Direcciones del exe de Steam ---- */
 #define ADDR_MODE_CURRENT   0x7e33b0   /* modo de partida actual (1 = un jugador, 2 = coop) */
@@ -143,7 +143,7 @@ static void write_default_ini(void)
                 (int)(14 - strlen(g_p2Actions[i].key) - strlen(g_p2Actions[i].def)) : 1, "", g_p2Actions[i].desc);
     fprintf(f,
         "\n[Autoapuntado]\n"
-        "Modo=1              ; 0 = como en PC (sin fijar), 1 = Lock Target (Q / L1) fija el objetivo, 2 = autoapuntado siempre activo\n"
+        "Modo=2              ; 0 = como en PC (sin fijar), 1 = Lock Target (Q / L1) fija el objetivo, 2 = autoapuntado idle siempre activo (como en PS2) + Lock Target fija\n"
         "\n[Miras]\n"
         "; Miras de pantalla dividida, generadas desde tus archivos en scripts\\CoopCache\n"
         "Zoom=1.6            ; tamano del visor (mas alto = mas grande, como en PS2)\n"
@@ -174,7 +174,7 @@ static void load_config(void)
     ini_str("Coop", "TeclaAlternar", "F9", v, sizeof v);
     g_toggleKey = parse_vk(v);
     g_p2Pad   = GetPrivateProfileIntA("Jugador2", "ControlesMando", 1, g_ini);
-    g_autoAim = GetPrivateProfileIntA("Autoapuntado", "Modo", 1, g_ini);
+    g_autoAim = GetPrivateProfileIntA("Autoapuntado", "Modo", 2, g_ini);
     for (i = 0; g_p2Actions[i].key; i++) {
         ini_str("Jugador2", g_p2Actions[i].key, g_p2Actions[i].def, v, sizeof v);
         g_p2Buttons[i] = parse_button(v);
@@ -347,21 +347,111 @@ static int player_of_entity(void *ent)
 typedef void (__fastcall *PFN_APPLYCMD)(void *self, void *unused, BYTE *cmd);
 static PFN_APPLYCMD oApplyCmd;
 
+/* Cada objeto de jugador local (0x7adb10[i], 0x2a4 bytes) lleva su propia orden dentro
+ * (en +0x14). Si la orden aplicada esta dentro de uno de ellos, sabemos de que jugador es. */
+static int player_of_cmd(const BYTE *cmd, void *ent)
+{
+    static void *cacheEnt[4]; static int cacheIdx[4], nc;
+    DWORD **arr = *(DWORD ***)0x7adb10;
+    int cnt = *(int *)0x7adb14, i, hit = -1, hits = 0;
+    for (i = 0; i < nc; i++) if (cacheEnt[i] == ent) return cacheIdx[i];
+    if (!arr || cnt <= 0 || cnt > 4 || IsBadReadPtr(arr, cnt * 4)) return -1;
+    for (i = 0; i < cnt; i++) {
+        const BYTE *o = (const BYTE *)arr[i];
+        if (!o || IsBadReadPtr(o, 0x2a4)) continue;
+        if (cmd >= o && cmd < o + 0x2a4) { hit = i; hits = 1; break; }
+        if (!memcmp(cmd, o + 0x14, 0x18)) { hit = i; hits++; }   /* la orden es una copia de la del jugador */
+    }
+    if (hits == 1 && ent && nc < 4) {
+        cacheEnt[nc] = ent; cacheIdx[nc] = hit; nc++;
+        logf_("entidad %p = jugador local %d", ent, hit);
+    }
+    return hits == 1 ? hit : -1;
+}
+
+static int lock_pressed(int player);
+static int g_applyLogs;
 static void __fastcall hkApplyCmd(void *self, void *unused, BYTE *cmd)
 {
     if (cmd && !IsBadWritePtr(cmd + 0x0c, 4)) {
-        DWORD *flags = (DWORD *)(cmd + 0x0c);
-        int k = player_of_entity(self);
-        static DWORD lastFlags[3];
-        if (g_log && *flags != lastFlags[k + 1]) {
-            logf_("orden J%d (%p): flags %08lx  cmd: %08lx %08lx %08lx %08lx %08lx", k + 1, self, *flags,
-                  ((DWORD *)cmd)[0], ((DWORD *)cmd)[1], ((DWORD *)cmd)[2], ((DWORD *)cmd)[4], ((DWORD *)cmd)[5]);
-            lastFlags[k + 1] = *flags;
+        DWORD *flags = (DWORD *)(cmd + 0x0c), before = *flags;
+        int p = player_of_cmd(cmd, self), lock = lock_pressed(p);
+        if (p >= 0) {
+            if (g_autoAim == 2) { *flags |= 0x4000; *flags &= ~0x2000UL; }
+            if (g_autoAim && lock) { *flags |= 0x08 | 0x4000; *flags &= ~0x2000UL; }
         }
-        if (g_autoAim == 1 && (*flags & 0x08)) *flags |= 0x4000;   /* L1/Q: forzar fijado */
-        else if (g_autoAim == 2) *flags |= 0x4000;                 /* siempre en modo autoapuntado */
+        if (g_log && g_applyLogs < 600 && (lock || g_applyLogs < 12 || before != *flags)) {
+            g_applyLogs++;
+            logf_("aplicar orden: jugador %d (orden %p, entidad %p), lock=%d, flags %08lx -> %08lx",
+                  p, cmd, self, lock, before, *flags);
+        }
     }
     oApplyCmd(self, unused, cmd);
+    /* Diagnostico: estado del sistema de autoapuntado de la entidad (puntero en +0x1ec):
+     * +0 modo (0 nada, 1 fijable, 2 defecto), +4 angulo del cono, +8 alcance, +0xc fijando,
+     * +0x158 objetivo elegido, +0x15c candidatos, +0x170 entidad duena */
+    if (g_log && self && !IsBadReadPtr((BYTE *)self + 0x1ec, 4)) {
+        static DWORD lastSig[4]; static int nLogs;
+        BYTE *at = *(BYTE **)((BYTE *)self + 0x1ec);
+        int p = player_of_cmd(cmd, self);
+        if (at && !IsBadReadPtr(at, 0x174) && p >= 0 && p < 4 && nLogs < 500) {
+            DWORD sig = *(DWORD *)at ^ (at[0xc] << 8) ^ (*(DWORD *)(at + 0x158) << 12) ^ (*(DWORD *)(at + 0x15c) << 20);
+            if (sig != lastSig[p]) {
+                lastSig[p] = sig; nLogs++;
+                logf_("autoapuntado J%d: modo=%ld cono=%.2f alcance=%.1f fijando=%d objetivo=%ld candidatos=%ld",
+                      p + 1, *(LONG *)at, *(float *)(at + 4), *(float *)(at + 8), at[0xc],
+                      *(LONG *)(at + 0x158), *(LONG *)(at + 0x15c));
+            }
+        }
+    }
+}
+
+/* ---- Autoapuntado v2: inyectar el fijado al empaquetar la orden de cada jugador local ----
+ * Vtable del jugador local 0x719100, entrada 3 = actualizacion (thiscall, sin argumentos);
+ * el objeto guarda su indice local en +0x70.
+ * 0x5a0cb0 = codificador de la orden (thiscall sobre la orden, arg = flujo de bits);
+ * flags en orden+0x0c. Si el jugador tiene pulsada su tecla Lock Target (bloque de controles,
+ * posicion 14), se anaden 0x08 (fijar) y 0x4000 (modo autoapuntado). */
+#define ADDR_LOCAL_VTABLE   0x719100
+#define ADDR_CMD_ENCODE     0x5a0cb0
+#define SLOT_LOCK_TARGET    14
+static volatile int g_curLocal = -1;
+static int g_encLogs;
+typedef void (__fastcall *PFN_LOCALUPD)(void *self, void *unused);
+static PFN_LOCALUPD oLocalUpd;
+static void __fastcall hkLocalUpd(void *self, void *unused)
+{
+    int prev = g_curLocal;
+    g_curLocal = (self && !IsBadReadPtr((BYTE *)self + 0x70, 4)) ? *(int *)((BYTE *)self + 0x70) : -1;
+    oLocalUpd(self, unused);
+    g_curLocal = prev;
+}
+
+static int lock_pressed(int player)
+{
+    const BYTE *tbl = (const BYTE *)0x7685e8;
+    DWORD in;
+    if (player == 1 && g_p2Pad && *(DWORD *)ADDR_MODE_CURRENT == 2) in = g_p2Block[SLOT_LOCK_TARGET];
+    else if (player == 0 || player == 1) in = ((DWORD *)0x818bf0)[SLOT_LOCK_TARGET];
+    else return 0;
+    return in && in < 0x215 && tbl[in];
+}
+
+typedef void (__fastcall *PFN_ENCODE)(BYTE *cmd, void *unused, void *stream);
+static PFN_ENCODE oEncode;
+static void __fastcall hkEncode(BYTE *cmd, void *unused, void *stream)
+{
+    if (cmd && !IsBadWritePtr(cmd + 0x0c, 4)) {
+        DWORD *flags = (DWORD *)(cmd + 0x0c), before = *flags;
+        int p = g_curLocal, lock = lock_pressed(p);
+        if (g_autoAim == 2) { *flags |= 0x4000; *flags &= ~0x2000UL; }
+        if (g_autoAim && lock) { *flags |= 0x08 | 0x4000; *flags &= ~0x2000UL; }
+        if (g_log && g_encLogs < 400 && (lock || before != *flags || g_encLogs < 20)) {
+            g_encLogs++;
+            logf_("codificar orden: jugador local %d, lock=%d, flags %08lx -> %08lx", p, lock, before, *flags);
+        }
+    }
+    oEncode(cmd, unused, stream);
 }
 
 /* ---- CreateFileA del exe: algunas texturas se abren directamente ---- */
@@ -441,8 +531,21 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         if (!oLoad) return TRUE;   /* exe no reconocido: no hacer nada mas */
         oGetCtrl = (PFN_GETCTRL)detour(ADDR_GET_CONTROLS, hkGetCtrl, 6, eCtrl);
         if (g_autoAim) {
-            static const BYTE eCmd[] = {0x83, 0xec, 0x5c, 0x55, 0x8b, 0x6c, 0x24, 0x64};
-            oApplyCmd = (PFN_APPLYCMD)detour(0x570aa0, (void *)hkApplyCmd, 8, eCmd);
+            static const BYTE eEnc[] = {0x56, 0x8b, 0xf1, 0x0f, 0xb7, 0x06};
+            void **vt = (void **)ADDR_LOCAL_VTABLE;
+            DWORD old;
+            if (!IsBadReadPtr(vt, 16) && vt[3] == (void *)0x56b210) {
+                oLocalUpd = (PFN_LOCALUPD)vt[3];
+                VirtualProtect(&vt[3], 4, PAGE_READWRITE, &old);
+                vt[3] = (void *)hkLocalUpd;
+                VirtualProtect(&vt[3], 4, old, &old);
+                oEncode = (PFN_ENCODE)detour(ADDR_CMD_ENCODE, (void *)hkEncode, 6, eEnc);
+                {
+                    static const BYTE eCmd[] = {0x83, 0xec, 0x5c, 0x55, 0x8b, 0x6c, 0x24, 0x64};
+                    oApplyCmd = (PFN_APPLYCMD)detour(0x570aa0, (void *)hkApplyCmd, 8, eCmd);
+                }
+                logf_("autoapuntado: hooks de jugador local y codificador %s", oEncode ? "OK" : "FALLARON");
+            } else logf_("autoapuntado: vtable del jugador local no reconocida");
         }
         build_scopes();
         hook_iat_createfile();
