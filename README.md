@@ -1,5 +1,10 @@
 # SniperEliteLocalCoopMod — Sniper Elite (2005, PC Steam): coop local y mando
 
+> [!IMPORTANT]
+> **Sin Ultimate ASI Loader el mod no hace nada.** Descarga la versión de 32 bits (x86) [aquí](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) y copia su `dinput8.dll` junto a `SniperElite.exe`.
+>
+> **The mod does nothing without Ultimate ASI Loader.** Get the 32-bit (x86) version [here](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) and copy its `dinput8.dll` next to `SniperElite.exe`.
+
 Mod personal que reactiva el **coop en pantalla dividida** de las versiones de consola en la versión de PC, y añade **soporte de mando XInput** con la distribución de PS2.
 
 No contiene ni distribuye archivos del juego: todo es código propio. Lo que hace falta de los datos del juego (las miras de pantalla dividida) se **genera en el PC del usuario** a partir de su propia copia.
