@@ -1,52 +1,43 @@
-# Mapeo objetivo del mando (distribución original de PS2)
+# Mapeo del mando (distribución de PS2)
 
-| PS2        | Xbox      | Acción                                                   |
-|------------|-----------|----------------------------------------------------------|
-| Stick izq. | Stick izq.| Moverse (analógico)                                      |
-| Stick der. | Stick der.| Cámara                                                   |
-| X          | A         | Usar objeto                                              |
-| Círculo    | B         | Cambiar de postura                                       |
-| Cuadrado   | X         | Vaciar pulmón (aguantar respiración) / tomar-usar objetos|
-| Triángulo  | Y         | Acción / bajar arma                                      |
-| L1         | LB        | Fijar objetivo (autoapuntado de consola, Coop v1.2.4+)   |
-| R1         | RB        | Disparar                                                 |
-| L2         | LT        | Prismáticos                                              |
-| R2         | RT        | Mira de francotirador                                    |
-| L3         | L3        | (sin asignar)                                            |
-| R3         | R3        | Recargar                                                 |
-| Cruceta ←/→| Cruceta ←/→| Objeto de inventario anterior / siguiente               |
-| Cruceta ↑/↓| Cruceta ↑/↓| Arma siguiente / anterior (en PC: zoom +/-, ver nota)    |
-| Start      | Start     | Menú de pausa                                            |
-| Select     | Back      | Mapa e información                                       |
+| PS2 | Xbox | Jugando | En la mira / prismáticos |
+|---|---|---|---|
+| Stick izq. | Stick izq. | Moverse (poco inclinado: caminar) | |
+| Stick der. | Stick der. | Cámara | Apuntar |
+| Cruz | A | Usar / elegir objeto | |
+| Círculo | B | Cambiar de postura | |
+| Cuadrado | X | Tomar / soltar objeto | Vaciar pulmón |
+| Triángulo | Y | Acción / bajar arma; con una granada en la mano, segundo lanzamiento | |
+| L1 | LB | Fijar objetivo | |
+| R1 | RB | Disparar; con una granada, primer lanzamiento | Disparar |
+| L2 | LT | Prismáticos | |
+| R2 | RT | Mira de francotirador | |
+| R3 | R3 | Recargar | |
+| Cruceta ←/→ | Cruceta ←/→ | Ruleta de objetos: abrir y pasar | Inclinarse |
+| Cruceta ↑/↓ | Cruceta ↑/↓ | Arma siguiente / anterior; cierra la ruleta o guarda el objeto | Zoom |
+| Start | Start | Pausa | |
+| Select | Back | Mapa e información | |
 
-## Estado: v0.4.2 — jugable, confirmado por el usuario (2026-11-26)
+L3 no tiene acción en un jugador. En coop, los botones del jugador 2 se cambian en `[Jugador2]` de `SniperElite.Coop.ini`.
 
-Teclas de PC que envía el plugin:
+## Menús
 
-| Mando | Normal | En mira / prismáticos |
-|---|---|---|
-| A (Cruz) | X — usar objeto | |
-| B (Círculo) | Z — cambio de postura | |
-| X (Cuadrado) | G — tomar/soltar objeto | F — vaciar pulmón |
-| Y (Triángulo) | E + C — acción + bajar arma | |
-| LB (L1) | Q — fijar objetivo | |
-| RB (R1) | clic izquierdo — disparar | |
-| LT (L2) | B — prismáticos (activa/desactiva) | |
-| RT (R2) | Espacio — mira (activa/desactiva) | |
-| R3 | R — recargar | |
-| L3 | (libre) | |
-| Cruceta ↑ / ↓ | `.` / `,` — arma siguiente / anterior | rueda — zoom + / − (cada 20 ms) |
-| Cruceta ← / → | inventario: abre (tecla Inventory) y navega `,` / `.`; se cierra solo a los 1,5 s | |
-| Back (Select) | Tab — mapa | |
-| Start | Esc — pausa | |
-| Stick izq. | W A S D (poco inclinado = Shift, caminar) | |
-| Stick der. | ratón (cámara) | |
+| Botón | Menús | Mapa | Briefing | Cinemáticas |
+|---|---|---|---|---|
+| Cruceta / stick izq. | Moverse | ←/→ pestaña, ↑/↓ texto, stick mueve el mapa | ←/→ pestaña, ↑/↓ texto | |
+| Cruz / A | Aceptar | | Continuar | |
+| Círculo / B | Volver | Cerrar | | |
+| Start | | | Continuar | Saltar |
+| L2 / R2 | | Alejar / acercar | | |
+| L3 / R3 | | Centrar en el objetivo / en el jugador | | |
 
-Notas:
-- La mira y los prismáticos se activan con un toque; el plugin recuerda el modo (Start/Back lo reinician).
-- La tecla de inventario es un interruptor; se configura con `InventoryKey` (por defecto `I`).
-- El joystick nativo del juego se le entrega en reposo (`NativeJoystick=0`) para evitar entradas dobles.
+Los controles del mapa son los del jugador 2 en coop.
 
-## Siguiente fase (pendiente)
-Versión nativa tipo GInput: movimiento analógico real a través de la capa de entrada del motor,
-vibración y, si es posible, iconos de botones de consola.
+## Ruleta de objetos
+- ←/→ la abren y pasan de objeto; Cruz elige y deja el objeto en la mano.
+- ↑/↓ la cierran, o guardan el objeto y vuelven al arma.
+- Se cierra sola a los 2,5 s sin tocarla (`RuletaMs`). El objeto que ya tienes en la mano no se quita nunca por tiempo.
+- Con la bomba de tiempo en la mano, ←/→ cambian los segundos.
+
+## Teclas que simula en un jugador
+Se configuran en `[Buttons]` y `[ButtonsModifier]` de `SniperElite.XInputPad.ini`. Tienen que coincidir con tus controles del juego; vienen las teclas por defecto de PC. Si cambiaste la tecla de inventario, ponla en `InventoryKey`.

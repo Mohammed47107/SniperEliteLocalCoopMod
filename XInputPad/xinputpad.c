@@ -156,6 +156,16 @@ static int coop_active(void)
     }
     return fn ? fn() : 0;
 }
+static int dpad_raw(void);             /* mando.h: la cruceta izquierda/derecha llega tal cual, sin macro */
+static int items_handled(void);        /* mando.h: la ruleta de objetos sigue las reglas de consola */
+/* ruleta del jugador n: 1 = abierta, 2 = objeto elegido en la mano. Cerrarla con la tecla en ese caso guardaria el
+ * objeto, asi que solo se cierra si sigue abierta */
+static int items_state(int n)
+{
+    BYTE **l = *(BYTE ***)0x7adb10;
+    if (*(int *)0x7adb14 <= n || !l || !l[n]) return 0;
+    return l[n][0x159] ? 2 : l[n][0x158] ? 1 : 0;
+}
 static int eff_emulate(void)   { return coop_active() ? 0 : g_emulate; }
 static int eff_nativejoy(void) { return coop_active() ? 1 : g_nativeJoy; }
 
@@ -375,8 +385,9 @@ static int g_invTapKey, g_invOpen;
 static void apply_action(PadFrame *f, int act, int down, int edge, DWORD now)
 {
     if (act == ACT_ITEMPREV || act == ACT_ITEMNEXT) {
-        if (edge) {
-            if (!g_invOpen) { g_invOpen = 1; g_invToggleAt = now; g_invTapAt = now + g_invDelayMs; }
+        if (edge && !items_handled()) {
+            if (items_state(0)) { g_invOpen = 1; g_invTapAt = now; }
+            else if (!g_invOpen) { g_invOpen = 1; g_invToggleAt = now; g_invTapAt = now + g_invDelayMs; }
             else g_invTapAt = now;
             g_invTapKey = act == ACT_ITEMPREV ? 0x33 /* , */ : 0x34 /* . */;
             g_invLastUse = now;
@@ -406,9 +417,30 @@ static void apply_action(PadFrame *f, int act, int down, int edge, DWORD now)
 
 /* El juego lee el teclado por mensajes de Windows (no DirectInput), asi que las
  * teclas del mando se envian con SendInput, solo si la ventana activa es la del juego. */
+static volatile int g_lastPad = 1;             /* lo ultimo que se uso: 1 = mando, 0 = teclado o raton */
+static BYTE g_sent[256];                       /* teclas que mantiene pulsadas el mando (SendInput) */
+static DWORD g_sentAt[256];
+
+/* v0.9: ultimo aparato usado, para que los avisos muestren teclas o botones */
+static void real_mouse(LONG dx, LONG dy) { if (labs(dx) + labs(dy) > 8) g_lastPad = 0; }
+static void check_real_keys(const BYTE *keys, DWORD now)
+{
+    static DWORD next;
+    int i;
+    if (!g_lastPad || (LONG)(now - next) < 0) return;
+    next = now + 50;
+    for (i = 1; i < 0x59; i++) {
+        UINT vk;
+        if (keys[i] || g_sent[i] || now - g_sentAt[i] < 250) continue;
+        vk = MapVirtualKeyA(i, 1);
+        if (vk && (GetAsyncKeyState(vk) & 0x8000)) { g_lastPad = 0; return; }
+    }
+}
+
+static DWORD now_ms(void);
 static void send_keys(const BYTE *keys)
 {
-    static BYTE sent[256];
+    BYTE *sent = g_sent;
     DWORD pid = 0;
     HWND fg = GetForegroundWindow();
     int i, n = 0;
@@ -422,6 +454,7 @@ static void send_keys(const BYTE *keys)
         in[n].ki.wScan = (WORD)(i & 0x7F);
         in[n].ki.dwFlags = KEYEVENTF_SCANCODE | (i & 0x80 ? KEYEVENTF_EXTENDEDKEY : 0) | (want ? 0 : KEYEVENTF_KEYUP);
         sent[i] = want;
+        g_sentAt[i] = now_ms();
         n++;
     }
     if (n) SendInput(n, in, sizeof(INPUT));
@@ -509,6 +542,7 @@ static void poll_pad(void)
         if (g_optic != prevOptic) logf_("modo optico: %s", g_optic == 1 ? "mira" : g_optic == 2 ? "prismaticos" : "ninguno");
     }
 
+    if (mask || f.lookX != 0 || f.lookY != 0) g_lastPad = 1;
     if (!eff_emulate()) mask = 0;   /* modo coop: sin acciones de teclado/raton */
     for (i = 0; i < IN_COUNT; i++) {
         int down = (mask >> i) & 1;
@@ -524,7 +558,7 @@ static void poll_pad(void)
     if (g_invOpen) {
         if ((mask & ~prevMaskInv) & ((1u << IN_DUP) | (1u << IN_DDOWN))) g_invLastUse = now;   /* navegar con arriba/abajo */
         if ((mask & ~prevMaskInv) & ((1u << IN_START) | (1u << IN_BACK))) g_invOpen = 0;       /* menus: olvidar estado */
-        else if (!g_invTapKey && now - g_invLastUse > (DWORD)g_invHoldMs) { g_invOpen = 0; g_invToggleAt = now; }
+        else if (!g_invTapKey && now - g_invLastUse > (DWORD)g_invHoldMs) { g_invOpen = 0; if (items_state(0) == 1) g_invToggleAt = now; }
     }
     prevMaskInv = mask;
     if (g_invToggleAt) {
@@ -549,7 +583,52 @@ static void poll_pad(void)
     EnterCriticalSection(&g_cs);
     g_frame = f;
     LeaveCriticalSection(&g_cs);
+    if (eff_emulate()) check_real_keys(f.keys, now);
     send_keys(f.keys);
+}
+
+/* ---- v0.9: que boton del mando hace de esta tecla ----
+ * Codigos del motor: letras y simbolos en ASCII, 0x100 + VK las demas teclas, 0x1a9.. raton, 0x1ae/0x1af rueda. */
+static DWORD act_code(int act)
+{
+    UINT vk, ch;
+    switch (act) {
+    case ACT_LMB: return 0x1a9; case ACT_RMB: return 0x1aa; case ACT_MMB: return 0x1ab;
+    case ACT_MB4: return 0x1ac; case ACT_MB5: return 0x1ad;
+    case ACT_WHEELUP: return 0x1ae; case ACT_WHEELDOWN: return 0x1af;
+    }
+    if (act <= 0 || act > 0xff) return 0;
+    if (act == 0x2A) return 0x1a0;             /* LSHIFT */
+    vk = MapVirtualKeyA(act & 0x7f, 1);
+    if (!vk) return 0;
+    if (vk == VK_TAB || vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_SPACE || vk == VK_BACK) return vk;
+    if (vk >= 'A' && vk <= 'Z') return vk + 32;
+    if (vk >= '0' && vk <= '9') return vk;
+    ch = MapVirtualKeyA(vk, 2) & 0x7fff;
+    if (vk >= 0xba && ch > 0x20 && ch < 0x100) return ch;
+    return 0x100 + vk;
+}
+static int pad_emulating(void) { return g_frame.connected && eff_emulate(); }
+/* 1 = un jugador y lo ultimo que se uso fue el mando (en coop local, siempre 0: el mando es del jugador 2) */
+static int pad_in_use(void) { return pad_emulating() && g_lastPad; }
+/* -1 = ninguno, o el mando no hace de teclado (coop local); si no, numero de boton del motor (0 = A ... 15 = derecha).
+ * always = 0: solo si lo ultimo que se uso fue el mando */
+static int pad_button_for_key(DWORD code, int always)
+{
+    static const signed char btn[IN_DRIGHT + 1] = {0, 1, 2, 3, 4, 5, 10, 11, 6, 7, 8, 9, 12, 13, 14, 15};
+    int pass, i, j;
+    if (!code || !g_frame.connected || !eff_emulate()) return -1;
+    if (!always && !g_lastPad) return -1;
+    for (pass = g_modIn == MOD_OPTIC && g_optic ? 0 : 1; pass < 2; pass++)
+        for (i = 0; i <= IN_DRIGHT; i++) {
+            const int *m = pass ? g_map[i] : g_mapMod[i];
+            for (j = 0; j < MAX_PER_INPUT; j++) if (m[j] && act_code(m[j]) == code) return btn[i];
+        }
+    /* lo que solo existe con la mira (zoom, vaciar pulmon) y el inventario */
+    for (i = 0; i <= IN_DRIGHT; i++) for (j = 0; j < MAX_PER_INPUT; j++)
+        if (g_mapMod[i][j] && act_code(g_mapMod[i][j]) == code) return btn[i];
+    if (act_code(g_invAct) == code) return 14;
+    return -1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -755,14 +834,21 @@ static void fill_joystate(BYTE *data, DWORD cb)
         static DWORD invUntil, tapAt, toggleAt; static int tapBtn = -1, open, prevL, prevR;
         DWORD now = now_ms();
         int l = (b & XB_DPAD_LEFT) != 0, r = (b & XB_DPAD_RIGHT) != 0;
-        if ((l && !prevL) || (r && !prevR)) {
-            if (!open) { open = 1; toggleAt = now; tapAt = now + g_invDelayMs; }
+        int optic = dpad_raw();
+        if (optic) {
+            tapBtn = -1; toggleAt = 0; open = 0;
+            if (l) btn[14] = 0x80;
+            if (r) btn[15] = 0x80;
+        }
+        if (!optic && ((l && !prevL) || (r && !prevR))) {
+            if (items_state(1)) { open = 1; tapAt = now; }
+            else if (!open) { open = 1; toggleAt = now; tapAt = now + g_invDelayMs; }
             else tapAt = now;
             tapBtn = l ? 12 : 13;
             invUntil = tapAt + g_invHoldMs;
         }
         prevL = l; prevR = r;
-        if (open && tapBtn < 0 && now > invUntil) { open = 0; toggleAt = now; }
+        if (open && tapBtn < 0 && now > invUntil) { open = 0; if (items_state(1) == 1) toggleAt = now; }
         if (toggleAt && now - toggleAt < (DWORD)g_tapMs) btn[14] = 0x80; else toggleAt = 0;
         if (tapBtn >= 0 && now >= tapAt) {
             if (now < tapAt + (DWORD)g_tapMs) btn[tapBtn] = 0x80; else tapBtn = -1;
@@ -841,6 +927,8 @@ static HRESULT WINAPI hkGetDeviceState(void *self, DWORD cb, void *data)
             int i, nb = cb >= 20 ? 8 : 4;
             channel_mouse_delta(c, &f, &dx, &dy, &dz);
             log_mouse(m[0], m[1], dx, dy);
+            real_mouse(m[0], m[1]);
+            for (i = 0; i < 5 && i < nb; i++) if (b[i] & 0x80) g_lastPad = 0;
             m[0] += dx; m[1] += dy; m[2] += dz;
             for (i = 0; i < 5 && i < nb; i++) b[i] |= f.mbtn[i];
         }
@@ -903,6 +991,11 @@ static HRESULT WINAPI hkGetDeviceData(void *self, DWORD cbObj, DIOBJDATA8 *rgdod
                 if (e->dwOfs == 0) rx += (LONG)e->dwData; else if (e->dwOfs == 4) ry += (LONG)e->dwData;
             }
             log_mouse(rx, ry, dx, dy);
+            real_mouse(rx, ry);
+            for (k = 0; k < n; k++) {
+                DIOBJDATA8 *e = (DIOBJDATA8 *)(base + k * cbObj);
+                if (e->dwOfs >= 12 && (e->dwData & 0x80)) g_lastPad = 0;
+            }
         }
         if (dx) push_evt(base, cbObj, &n, cap, 0, (DWORD)dx, &seq);
         if (dy) push_evt(base, cbObj, &n, cap, 4, (DWORD)dy, &seq);
@@ -1005,6 +1098,8 @@ static int hook_iat(void)
     return 0;
 }
 
+#include "mando.h"
+
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
     (void)r;
@@ -1017,11 +1112,17 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         InitializeCriticalSection(&g_cs);
         QueryPerformanceFrequency(&g_qpf);
         load_config();
-        logf_("SniperElite.XInputPad v0.7 cargado");
+        {
+            char ini[MAX_PATH];
+            snprintf(ini, sizeof ini, "%sSniperElite.XInputPad.ini", g_dir);
+            load_mando(ini);
+        }
+        logf_("SniperElite.XInputPad v1.0 cargado");
         logf_("Ajustes: LookSpeed=(%g,%g) curva=%g zonaMuertaDer=%g mover=%g caminar=%g gatillo=%g",
               g_lookSpeedX, g_lookSpeedY, g_lookCurve, g_deadzoneR, g_moveThresh, g_walkThresh, g_trigThresh);
         load_xinput();
         logf_(hook_iat() ? "Hook de DirectInput8Create instalado" : "ERROR: no se encontro DirectInput8Create en el exe");
+        if (engine_check()) install_mando();
     }
     return TRUE;
 }

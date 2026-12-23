@@ -13,7 +13,7 @@ No contiene ni distribuye archivos del juego: todo es código propio. Lo que hac
 
 | Plugin | Qué hace | Configuración |
 |---|---|---|
-| `SniperElite.XInputPad.asi` | Mando XInput con distribución de PS2 (un jugador: simula teclado/ratón). En coop pasa a ser el jugador 2. | `SniperElite.XInputPad.ini` — ver [XInputPad/MAPEO.md](XInputPad/MAPEO.md) |
+| `SniperElite.XInputPad.asi` | Mando XInput con distribución de PS2: iconos de botones en los avisos, vibración, menús con el mando y ruleta de objetos como en consola. En coop pasa a ser el jugador 2. También se publica suelto en [SniperEliteXInputPad](https://github.com/Mohammed47107/SniperEliteXInputPad). | `SniperElite.XInputPad.ini` — ver [XInputPad/MAPEO.md](XInputPad/MAPEO.md) |
 | `SniperElite.Coop.asi` | Coop local en pantalla dividida: activa el modo coop, controles separados por jugador y miras de pantalla dividida. | `SniperElite.Coop.ini` (se crea al primer arranque) |
 
 ## Cómo jugar en coop
@@ -24,7 +24,9 @@ No contiene ni distribuye archivos del juego: todo es código propio. Lo que hac
 
 Reanimar, objetivos, guardar, cargar, reiniciar misión y pasar a la siguiente misión funcionan como en consola.
 
-Mando del jugador 2 (distribución de PS2): la cruceta ←/→ abre y recorre el inventario, ↑/↓ cambia de arma (en la mira: zoom). Cada botón se puede cambiar en `[Jugador2]` de `SniperElite.Coop.ini`.
+Mando del jugador 2 (distribución de PS2): la cruceta ←/→ abre y recorre la ruleta de objetos, ↑/↓ cambia de arma (en la mira: ↑/↓ zoom, ←/→ inclinarse). Las granadas se lanzan con R1 y Triángulo. Cada botón se puede cambiar en `[Jugador2]` de `SniperElite.Coop.ini`.
+
+¿Tienes dos monitores? Con [SniperEliteLocalCoop2Screens](https://github.com/Mohammed47107/SniperEliteLocalCoop2Screens) cada jugador usa el suyo a pantalla completa.
 
 ## Autoapuntado de consola
 
@@ -51,7 +53,7 @@ MinGW de 32 bits (`C:\MinGW`):
 
 ```
 gcc -O2 -shared -s -o SniperElite.Coop.asi Coop\coop.c -static-libgcc
-gcc -O2 -shared -s -o SniperElite.XInputPad.asi XInputPad\xinputpad.c -static-libgcc
+gcc -O2 -shared -s -o SniperElite.XInputPad.asi XInputPad\xinputpad.c -static-libgcc -lgdi32 -luser32
 ```
 
 `CoopSpy/` es la herramienta de investigación usada para descubrir todo esto (no forma parte del mod).
