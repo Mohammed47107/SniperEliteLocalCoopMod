@@ -61,7 +61,7 @@ gcc -O2 -shared -s -o SniperElite.XInputPad.asi XInputPad\xinputpad.c -static-li
 ## Instalación rápida
 
 1. Instala Ultimate ASI Loader (`dinput8.dll`) en la carpeta del juego, si no lo tienes.
-2. Copia `SniperElite.Coop.asi` y `SniperElite.XInputPad.asi` a la carpeta `scripts\` del juego.
+2. Descarga el `.zip` de [Releases](../../releases) y descomprímelo en la carpeta del juego (donde está `SniperElite.exe`).
 3. Abre el juego una vez: se crearán `SniperElite.Coop.ini` y `SniperElite.XInputPad.ini` para configurarlos.
 
 ## Aviso
